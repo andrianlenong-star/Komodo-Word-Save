@@ -229,7 +229,6 @@ export default function App() {
           currentUser={currentUser}
           onStartQuickPlay={(mode, subjectId) => void startQuickPlay(mode, subjectId, 'home')}
           onPlayGameById={(gameId) => void playGameById(gameId, 'home')}
-          onJoinPin={(pin) => handleJoinPin(pin, 'home')}
           onOpenAuth={(roleTab) => setAuthModalRole(roleTab)}
           onGoDashboard={() => {
             if (currentUser) setView('dashboard');

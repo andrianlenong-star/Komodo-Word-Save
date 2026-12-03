@@ -5,7 +5,6 @@ import {
   Compass,
   Gamepad2,
   GraduationCap,
-  KeyRound,
   Layers,
   Sparkles,
   Trophy,
@@ -30,7 +29,6 @@ interface PublicHomepageProps {
   currentUser: UserProfile | null;
   onStartQuickPlay: (mode?: GameMode, subjectId?: string) => void;
   onPlayGameById: (gameId: string) => void;
-  onJoinPin: (pin: string) => void;
   onOpenAuth: (roleTab: 'teacher' | 'student' | 'super_admin') => void;
   onGoDashboard: () => void;
 }
@@ -59,11 +57,9 @@ export const PublicHomepage: React.FC<PublicHomepageProps> = ({
   currentUser,
   onStartQuickPlay,
   onPlayGameById,
-  onJoinPin,
   onOpenAuth,
   onGoDashboard,
 }) => {
-  const [pinInput, setPinInput] = useState('');
   const [demoGuessed, setDemoGuessed] = useState<string[]>(['K', 'O']);
   const [demoEmotion, setDemoEmotion] = useState<KomodoEmotion>('idle');
   const [infoModal, setInfoModal] = useState<'about' | 'contact' | 'privacy' | 'terms' | null>(null);
@@ -83,13 +79,6 @@ export const PublicHomepage: React.FC<PublicHomepageProps> = ({
   const resetDemo = () => {
     setDemoGuessed(['K', 'O']);
     setDemoEmotion('idle');
-  };
-
-  const handlePinSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pinInput.trim().length >= 4) {
-      onJoinPin(pinInput.trim());
-    }
   };
 
   return (
@@ -188,28 +177,6 @@ export const PublicHomepage: React.FC<PublicHomepageProps> = ({
                 Login Siswa
               </button>
             </div>
-
-            {/* Join Live Classroom by Game PIN */}
-            <form
-              onSubmit={handlePinSubmit}
-              className="mt-6 flex max-w-md items-center gap-2 rounded-xl border border-[#CBD5E1] bg-white p-1.5 shadow-sm"
-            >
-              <KeyRound className="ml-2.5 h-4 w-4 text-[#C2410C] shrink-0" />
-              <input
-                type="text"
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                placeholder="Masukkan PIN Kelas Langsung (6 digit)"
-                aria-label="Masukkan PIN Kelas Langsung"
-                className="w-full bg-transparent px-2 py-2 text-sm font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none tabular-nums"
-              />
-              <button
-                type="submit"
-                className="rounded-lg bg-[#C2410C] px-4 py-2 text-xs font-bold text-white hover:bg-[#9A3412] whitespace-nowrap shrink-0 transition-colors"
-              >
-                Gabung PIN
-              </button>
-            </form>
           </div>
 
           {/* 3D Animated Komodo Hero Showcase over Uploaded Cove Backdrop */}
