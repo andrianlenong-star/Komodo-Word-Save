@@ -1,0 +1,6 @@
+{
+  "name": "EduZone Komodo Word Rescue",
+  "description": "Platform game edukasi tebak kata interaktif bertema 3D Komodo untuk siswa Sekolah Dasar kelas 1 sampai 6 dengan Studio Soal AI dan mode kelas real-time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
