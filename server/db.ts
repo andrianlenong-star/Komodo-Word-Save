@@ -1,26 +1,55 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { hashPassword } from './auth';
-import { SEED_ACHIEVEMENTS, SEED_QUESTIONS, SEED_SUBJECTS } from './seedData';
+import { hashPassword } from './auth.js';
+import { SEED_ACHIEVEMENTS, SEED_QUESTIONS, SEED_SUBJECTS } from './seedData.js';
 import {
   cleanDisplayText,
   normalizeSchoolName,
   normalizeStudentName,
-} from '../src/utils/studentIdentity';
+} from '../src/utils/studentIdentity.js';
 
-const dataDir = path.resolve(process.cwd(), 'data');
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+function resolveDatabasePath(): string {
+  const isServerless =
+    process.env.VERCEL === '1' ||
+    Boolean(process.env.VERCEL_ENV) ||
+    Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+
+  if (!isServerless) {
+    const localDataDir = path.resolve(process.cwd(), 'data');
+    try {
+      if (!fs.existsSync(localDataDir)) {
+        fs.mkdirSync(localDataDir, { recursive: true });
+      }
+      fs.accessSync(localDataDir, fs.constants.W_OK);
+      return path.join(localDataDir, 'eduzone.db');
+    } catch {
+      // Fall back to OS tmpdir when working directory is read-only
+    }
+  }
+
+  const tmpDir = path.join(os.tmpdir(), 'eduzone-data');
+  if (!fs.existsSync(tmpDir)) {
+    fs.mkdirSync(tmpDir, { recursive: true });
+  }
+  return path.join(tmpDir, 'eduzone.db');
 }
 
-const dbPath = path.join(dataDir, 'eduzone.db');
+const dbPath = resolveDatabasePath();
 export const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA foreign_keys = ON;');
-db.exec('PRAGMA journal_mode = WAL;');
+try {
+  db.exec('PRAGMA journal_mode = WAL;');
+} catch {
+  db.exec('PRAGMA journal_mode = DELETE;');
+}
+
+let databaseInitialized = false;
 
 export function initDatabase() {
+  if (databaseInitialized) return;
   db.exec(`
     CREATE TABLE IF NOT EXISTS roles (
       id TEXT PRIMARY KEY,
@@ -268,6 +297,7 @@ export function initDatabase() {
     seedInitialData();
     backfillStudentIdentityFields();
   }
+  databaseInitialized = true;
 }
 
 function ensureProfileSchoolSchema() {

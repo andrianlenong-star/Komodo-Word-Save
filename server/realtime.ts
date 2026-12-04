@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
-import type { AdventureEnvironment, LiveParticipant, LiveSessionState, QuestionItem } from '../src/types/index';
-import { db } from './db';
+import type { AdventureEnvironment, LiveParticipant, LiveSessionState, QuestionItem } from '../src/types/index.js';
+import { db } from './db.js';
 
 interface InternalLiveRoom {
   pin: string;
@@ -214,6 +214,9 @@ export function getQuestionAnswerForPin(pin: string, questionIndex: number): {
 
 export function setupRealtimeWebSocket(server: HttpServer) {
   const wss = new WebSocketServer({ server, path: '/ws/live' });
+  wss.on('error', (err) => {
+    console.error('Realtime WebSocket error:', err);
+  });
 
   wss.on('connection', (ws) => {
     let joinedPin: string | null = null;

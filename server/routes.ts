@@ -8,19 +8,19 @@ import {
   signAuthToken,
   verifyPassword,
   type AuthenticatedRequest,
-} from './auth';
-import { db, writeAuditLog } from './db';
-import { generateEducationalQuestionsWithGemini } from './gemini';
-import { createLiveRoom, getLiveRoomState } from './realtime';
-import { SlidingWindowRateLimiter } from './rateLimiter';
-import type { QuestionItem, UserRole } from '../src/types/index';
+} from './auth.js';
+import { db, writeAuditLog } from './db.js';
+import { generateEducationalQuestionsWithGemini } from './gemini.js';
+import { createLiveRoom, getLiveRoomState } from './realtime.js';
+import { SlidingWindowRateLimiter } from './rateLimiter.js';
+import type { QuestionItem, UserRole } from '../src/types/index.js';
 import {
   cleanDisplayText,
   normalizeSchoolName,
   normalizeStudentName,
   sanitizePublicEmail,
   validateStudentAuthInput,
-} from '../src/utils/studentIdentity';
+} from '../src/utils/studentIdentity.js';
 
 const authIpBurstLimiter = new SlidingWindowRateLimiter(60, 60 * 1000);
 const failedLoginLimiter = new SlidingWindowRateLimiter(8, 5 * 60 * 1000);

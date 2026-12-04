@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import type { DifficultyLevel, GameMode } from '../src/types/index';
+import type { DifficultyLevel, GameMode } from '../src/types/index.js';
 
 export interface AiQuestionRequest {
   subjectName: string;

@@ -2,17 +2,38 @@ import 'dotenv/config';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
-import { initDatabase } from './server/db';
-import { setupRealtimeWebSocket } from './server/realtime';
-import { registerRoutes } from './server/routes';
+import { createApiApp } from './server/app.js';
+import { setupRealtimeWebSocket } from './server/realtime.js';
+
+function getCliArg(flag: string): string | undefined {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === flag && args[i + 1]) {
+      return args[i + 1];
+    }
+    if (arg.startsWith(`${flag}=`)) {
+      return arg.slice(flag.length + 1);
+    }
+  }
+  return undefined;
+}
+
+function resolveListenPort(): number {
+  const cliPort = Number(getCliArg('--port'));
+  if (Number.isInteger(cliPort) && cliPort > 0) {
+    return cliPort;
+  }
+  const envPort = Number(process.env.PORT);
+  const nginxPort = Number(process.env.NGINX_PORT);
+  if (Number.isInteger(envPort) && envPort > 0 && envPort !== nginxPort) {
+    return envPort;
+  }
+  return Number(process.env.DEFAULT_APP_PORT) || 3000;
+}
 
 async function bootstrap() {
-  initDatabase();
-
-  const app = express();
-  app.use(express.json({ limit: '2mb' }));
-
-  registerRoutes(app);
+  const app = createApiApp();
 
   const server = http.createServer(app);
   setupRealtimeWebSocket(server);
@@ -23,7 +44,7 @@ async function bootstrap() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server },
       },
       appType: 'spa',
     });
@@ -36,9 +57,10 @@ async function bootstrap() {
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`EduZone Komodo Word Rescue server running on http://0.0.0.0:${port}`);
+  const port = resolveListenPort();
+  const host = getCliArg('--host') || '0.0.0.0';
+  server.listen(port, host, () => {
+    console.log(`EduZone Komodo Word Rescue server running on http://${host}:${port}`);
   });
 }
 
