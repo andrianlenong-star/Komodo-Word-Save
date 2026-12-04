@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { KomodoEmotion } from '../../../types/index';
 import { applyOrangeBackdropMatte } from './mascotMatte';
+import {
+  getMascotExpressionVariant,
+  renderMascotExpressionCanvas,
+  type MascotExpressionVariant,
+} from './mascotExpressions';
 
 export interface KomodoRig {
   root: THREE.Group;
@@ -11,14 +16,19 @@ export interface KomodoRig {
   shadowMaterial: THREE.MeshBasicMaterial;
   thinkingGroup: THREE.Group;
   learningGroup: THREE.Group;
+  angerGroup: THREE.Group;
   auraRing: THREE.Mesh;
   auraMaterial: THREE.MeshBasicMaterial;
+  expressionTextures: Partial<Record<MascotExpressionVariant, THREE.CanvasTexture>>;
+  activeVariant: MascotExpressionVariant | null;
+  maxAnisotropy: number;
   disposables: Array<{ dispose: () => void }>;
 }
 
 const MASCOT_SRC = '/assets/aistudio/image_a67bda8c.png';
 let cachedMattedCanvas: HTMLCanvasElement | null = null;
 let cachedMattedPromise: Promise<HTMLCanvasElement> | null = null;
+const cachedExpressionCanvases: Partial<Record<MascotExpressionVariant, HTMLCanvasElement>> = {};
 
 export function loadMattedMascotCanvas(): Promise<HTMLCanvasElement> {
   if (cachedMattedCanvas) {
@@ -47,6 +57,7 @@ export function loadMattedMascotCanvas(): Promise<HTMLCanvasElement> {
       applyOrangeBackdropMatte(imgData.data, w, h);
       ctx.putImageData(imgData, 0, 0);
       cachedMattedCanvas = canvas;
+      cachedExpressionCanvases.neutral = canvas;
       resolve(canvas);
     };
     img.onerror = () => reject(new Error('Failed to load Komodo mascot asset'));
@@ -54,6 +65,58 @@ export function loadMattedMascotCanvas(): Promise<HTMLCanvasElement> {
   });
 
   return cachedMattedPromise;
+}
+
+export async function loadMattedMascotExpressionCanvas(
+  variant: MascotExpressionVariant,
+): Promise<HTMLCanvasElement> {
+  const existing = cachedExpressionCanvases[variant];
+  if (existing) return existing;
+  const baseCanvas = await loadMattedMascotCanvas();
+  const rendered = renderMascotExpressionCanvas(baseCanvas, variant);
+  cachedExpressionCanvases[variant] = rendered;
+  return rendered;
+}
+
+function getOrCreateExpressionTexture(
+  rig: KomodoRig,
+  variant: MascotExpressionVariant,
+): THREE.CanvasTexture | null {
+  const existing = rig.expressionTextures[variant];
+  if (existing) return existing;
+
+  let canvas = cachedExpressionCanvases[variant];
+  if (!canvas && cachedMattedCanvas) {
+    canvas = renderMascotExpressionCanvas(cachedMattedCanvas, variant);
+    cachedExpressionCanvases[variant] = canvas;
+  }
+  if (!canvas) return null;
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = rig.maxAnisotropy;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  rig.expressionTextures[variant] = tex;
+  rig.disposables.push(tex);
+  return tex;
+}
+
+export function applyKomodoRigExpressionTexture(
+  rig: KomodoRig,
+  emotion: KomodoEmotion,
+): void {
+  const variant = getMascotExpressionVariant(emotion);
+  if (rig.activeVariant === variant && rig.spriteMaterial.map) {
+    return;
+  }
+  const tex = getOrCreateExpressionTexture(rig, variant);
+  if (tex) {
+    rig.spriteMaterial.map = tex;
+    rig.spriteMaterial.needsUpdate = true;
+    rig.spriteMesh.visible = true;
+    rig.activeVariant = variant;
+  }
 }
 
 function createSoftShadowTexture(): THREE.CanvasTexture {
@@ -83,7 +146,7 @@ function createSoftShadowTexture(): THREE.CanvasTexture {
 
 export function buildKomodoMascot(
   maxAnisotropy: number,
-  onTextureReady?: () => void,
+  onTextureReady?: (rig: KomodoRig) => void,
 ): KomodoRig {
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -111,18 +174,9 @@ export function buildKomodoMascot(
   posAttr.needsUpdate = true;
   spriteGeo.computeVertexNormals();
 
-  let mascotTex: THREE.CanvasTexture | null = null;
-  if (cachedMattedCanvas) {
-    mascotTex = track(new THREE.CanvasTexture(cachedMattedCanvas));
-    mascotTex.colorSpace = THREE.SRGBColorSpace;
-    mascotTex.anisotropy = maxAnisotropy;
-    mascotTex.minFilter = THREE.LinearMipmapLinearFilter;
-    mascotTex.magFilter = THREE.LinearFilter;
-  }
-
   const spriteMaterial = track(
     new THREE.MeshBasicMaterial({
-      map: mascotTex,
+      map: null,
       transparent: true,
       alphaTest: 0.04,
       side: THREE.DoubleSide,
@@ -133,28 +187,8 @@ export function buildKomodoMascot(
   const spriteMesh = new THREE.Mesh(spriteGeo, spriteMaterial);
   // Align claws (at ~81% down the 800x800 PNG) cleanly with ground y = 0
   spriteMesh.position.set(0, planeSize * 0.31, 0);
-  spriteMesh.visible = Boolean(cachedMattedCanvas);
+  spriteMesh.visible = false;
   bodyGroup.add(spriteMesh);
-
-  if (!cachedMattedCanvas) {
-    loadMattedMascotCanvas()
-      .then((mattedCanvas) => {
-        const loadedTex = track(new THREE.CanvasTexture(mattedCanvas));
-        loadedTex.colorSpace = THREE.SRGBColorSpace;
-        loadedTex.anisotropy = maxAnisotropy;
-        loadedTex.minFilter = THREE.LinearMipmapLinearFilter;
-        loadedTex.magFilter = THREE.LinearFilter;
-        spriteMaterial.map = loadedTex;
-        spriteMaterial.needsUpdate = true;
-        spriteMesh.visible = true;
-        onTextureReady?.();
-      })
-      .catch(() => {
-        // Fallback handled gracefully by stage error/low-graphics path
-      });
-  } else {
-    onTextureReady?.();
-  }
 
   // Ground contact shadow directly beneath paws
   const shadowTex = track(createSoftShadowTexture());
@@ -171,7 +205,7 @@ export function buildKomodoMascot(
   shadowMesh.position.set(0, 0.018, 0.08);
   root.add(shadowMesh);
 
-  // Warm glowing aura ring for encouraging / victory
+  // Warm glowing aura ring for joy / angry feedback
   const auraGeo = track(new THREE.RingGeometry(0.86, 1.02, 36));
   auraGeo.rotateX(-Math.PI / 2);
   const auraMaterial = track(
@@ -235,7 +269,34 @@ export function buildKomodoMascot(
   learningGroup.add(gem);
   root.add(learningGroup);
 
-  return {
+  // Subtle 3D Frustration Steam Wisps (visible in 'angry' / 'worried' / 'defeat')
+  const angerGroup = new THREE.Group();
+  angerGroup.position.set(0, 1.56, 0.26);
+  angerGroup.visible = false;
+  const steamMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffedd5,
+      emissive: 0xef4444,
+      emissiveIntensity: 0.35,
+      roughness: 0.45,
+      transparent: true,
+      opacity: 0.85,
+    }),
+  );
+  const wisp1Geo = track(new THREE.SphereGeometry(0.055, 10, 10));
+  const wisp2Geo = track(new THREE.SphereGeometry(0.04, 10, 10));
+  const puffL1 = new THREE.Mesh(wisp1Geo, steamMat);
+  puffL1.position.set(-0.74, 0.04, 0);
+  const puffL2 = new THREE.Mesh(wisp2Geo, steamMat);
+  puffL2.position.set(-0.86, 0.2, 0.04);
+  const puffR1 = new THREE.Mesh(wisp1Geo, steamMat);
+  puffR1.position.set(0.74, 0.04, 0);
+  const puffR2 = new THREE.Mesh(wisp2Geo, steamMat);
+  puffR2.position.set(0.86, 0.2, 0.04);
+  angerGroup.add(puffL1, puffL2, puffR1, puffR2);
+  root.add(angerGroup);
+
+  const rig: KomodoRig = {
     root,
     bodyGroup,
     spriteMesh,
@@ -244,13 +305,39 @@ export function buildKomodoMascot(
     shadowMaterial,
     thinkingGroup,
     learningGroup,
+    angerGroup,
     auraRing,
     auraMaterial,
+    expressionTextures: {},
+    activeVariant: null,
+    maxAnisotropy,
     disposables,
   };
+
+  if (cachedMattedCanvas) {
+    // Pre-build all 3 expression textures so expression changes are zero-latency
+    getOrCreateExpressionTexture(rig, 'neutral');
+    getOrCreateExpressionTexture(rig, 'joy');
+    getOrCreateExpressionTexture(rig, 'angry');
+    onTextureReady?.(rig);
+  } else {
+    loadMattedMascotCanvas()
+      .then(() => {
+        getOrCreateExpressionTexture(rig, 'neutral');
+        getOrCreateExpressionTexture(rig, 'joy');
+        getOrCreateExpressionTexture(rig, 'angry');
+        onTextureReady?.(rig);
+      })
+      .catch(() => {
+        // Fallback handled gracefully by stage error/low-graphics path
+      });
+  }
+
+  return rig;
 }
 
 const TARGET_COLOR = new THREE.Color(0xffffff);
+const TARGET_AURA_COLOR = new THREE.Color(0xf59e0b);
 
 export function updateKomodoAnimation(
   rig: KomodoRig,
@@ -260,6 +347,8 @@ export function updateKomodoAnimation(
   pointerX: number,
   pointerY: number,
 ) {
+  applyKomodoRigExpressionTexture(rig, emotion);
+
   const damp = (cur: number, target: number, lambda = 8) =>
     THREE.MathUtils.damp(cur, target, lambda, dt);
 
@@ -273,8 +362,10 @@ export function updateKomodoAnimation(
   let auraOpacity = 0;
 
   TARGET_COLOR.setHex(0xffffff);
+  TARGET_AURA_COLOR.setHex(0xf59e0b);
   rig.thinkingGroup.visible = false;
   rig.learningGroup.visible = false;
+  rig.angerGroup.visible = false;
 
   switch (emotion) {
     case 'idle':
@@ -282,12 +373,13 @@ export function updateKomodoAnimation(
       break;
 
     case 'happy': {
-      const hop = Math.abs(Math.sin(elapsed * 6.2));
-      posY = 0.02 + hop * 0.26;
-      scaleY = 0.94 + hop * 0.13;
+      const hop = Math.abs(Math.sin(elapsed * 6.4));
+      posY = 0.02 + hop * 0.28;
+      scaleY = 0.94 + hop * 0.14;
       scaleX = 1.06 - hop * 0.07;
-      rotZ = Math.sin(elapsed * 6.2) * 0.07;
-      auraOpacity = 0.45;
+      rotZ = Math.sin(elapsed * 6.4) * 0.08;
+      TARGET_AURA_COLOR.setHex(0x10b981);
+      auraOpacity = 0.48;
       break;
     }
 
@@ -306,14 +398,36 @@ export function updateKomodoAnimation(
       auraOpacity = 0.5 + Math.sin(elapsed * 5) * 0.18;
       break;
 
+    case 'angry': {
+      rig.angerGroup.visible = true;
+      const pulse = Math.sin(elapsed * 14);
+      rig.angerGroup.position.y = 1.66 + Math.abs(pulse) * 0.07;
+      rig.angerGroup.scale.setScalar(1 + pulse * 0.12);
+      posX = Math.sin(elapsed * 28) * 0.035;
+      posY = 0.015;
+      scaleY = 0.93;
+      scaleX = 1.06;
+      rotX = 0.12;
+      rotY = Math.sin(elapsed * 11) * 0.16 + pointerX * 0.08;
+      rotZ = Math.sin(elapsed * 14) * 0.07;
+      TARGET_COLOR.setHex(0xffdfd6);
+      TARGET_AURA_COLOR.setHex(0xef4444);
+      auraOpacity = 0.55 + Math.sin(elapsed * 8) * 0.15;
+      break;
+    }
+
     case 'worried':
-      posX = Math.sin(elapsed * 26) * 0.022;
+      rig.angerGroup.visible = true;
+      rig.angerGroup.position.y = 1.64 + Math.sin(elapsed * 9) * 0.04;
+      posX = Math.sin(elapsed * 26) * 0.026;
       posY = 0.01;
       scaleY = 0.94;
       scaleX = 1.04;
-      rotX = 0.08;
-      rotZ = Math.sin(elapsed * 5.5) * 0.04;
-      TARGET_COLOR.setHex(0xe8eef7);
+      rotX = 0.09;
+      rotZ = Math.sin(elapsed * 7.5) * 0.05;
+      TARGET_COLOR.setHex(0xffe4dc);
+      TARGET_AURA_COLOR.setHex(0xf97316);
+      auraOpacity = 0.4;
       break;
 
     case 'victory': {
@@ -323,17 +437,22 @@ export function updateKomodoAnimation(
       rotZ = Math.sin(elapsed * 7.4) * 0.11;
       scaleY = 0.92 + jump * 0.16;
       scaleX = 1.08 - jump * 0.09;
+      TARGET_AURA_COLOR.setHex(0xf59e0b);
       auraOpacity = 0.72;
       break;
     }
 
     case 'defeat':
+      rig.angerGroup.visible = true;
+      rig.angerGroup.position.y = 1.62 + Math.sin(elapsed * 5) * 0.03;
       posY = 0.0;
       scaleY = 0.9;
-      scaleX = 1.05;
-      rotX = 0.13;
-      rotZ = Math.sin(elapsed * 1.4) * 0.04;
-      TARGET_COLOR.setHex(0xdbe3eb);
+      scaleX = 1.06;
+      rotX = 0.14;
+      rotZ = Math.sin(elapsed * 2.2) * 0.05;
+      TARGET_COLOR.setHex(0xf7d7d0);
+      TARGET_AURA_COLOR.setHex(0xdc2626);
+      auraOpacity = 0.36;
       break;
 
     case 'learning':
@@ -353,6 +472,7 @@ export function updateKomodoAnimation(
   rig.bodyGroup.scale.x = damp(rig.bodyGroup.scale.x, scaleX, 12);
   rig.bodyGroup.scale.y = damp(rig.bodyGroup.scale.y, scaleY, 12);
   rig.spriteMaterial.color.lerp(TARGET_COLOR, Math.min(1, dt * 8));
+  rig.auraMaterial.color.lerp(TARGET_AURA_COLOR, Math.min(1, dt * 8));
 
   // Scale contact shadow inversely to jump height for grounded realism
   const lift = Math.max(0, rig.bodyGroup.position.y - 0.02);

@@ -73,7 +73,7 @@ export const LiveClassroomPlayer: React.FC<LiveClassroomPlayerProps> = ({
             correctAnswer: msg.correctAnswer,
             explanation: msg.explanation,
           });
-          setEmotion(msg.solved ? 'victory' : 'learning');
+          setEmotion(msg.solved ? 'victory' : 'angry');
           if (msg.solved) soundEngine.playVictory();
         }
         if (msg.state) {

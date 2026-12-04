@@ -6,6 +6,7 @@ export type KomodoEmotion =
   | 'thinking'
   | 'encouraging'
   | 'worried'
+  | 'angry'
   | 'victory'
   | 'defeat'
   | 'learning';

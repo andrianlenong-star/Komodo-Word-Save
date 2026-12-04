@@ -274,10 +274,7 @@ export const WordRescueGame: React.FC<WordRescueGameProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleGuess, handleNext, gameState.status, paused]);
 
-  const komodoEmotion =
-    gameState.status === 'question_won' || gameState.status === 'completed'
-      ? 'learning'
-      : gameState.emotion;
+  const komodoEmotion = gameState.emotion;
 
   const accuracyPct = getAccuracyPercentage(gameState.outcomes);
 

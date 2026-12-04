@@ -81,8 +81,14 @@ test('guessLetter handles correct, duplicate, and wrong guesses accurately', () 
   const w1 = guessLetter(state, 'Z');
   assert.equal(w1.result, 'wrong');
   assert.equal(w1.state.remainingAttempts, 3);
-  assert.equal(w1.state.emotion, 'encouraging');
+  assert.equal(w1.state.emotion, 'angry');
   state = w1.state;
+
+  const w2 = guessLetter(state, 'Q');
+  assert.equal(w2.result, 'wrong');
+  assert.equal(w2.state.remainingAttempts, 2);
+  assert.equal(w2.state.emotion, 'angry');
+  state = w2.state;
 
   // Complete remaining letters K, M, D
   state = guessLetter(state, 'K').state;

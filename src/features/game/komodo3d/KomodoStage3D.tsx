@@ -2,7 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { AdventureEnvironment, KomodoEmotion } from '../../../types/index';
-import { buildKomodoMascot, loadMattedMascotCanvas, updateKomodoAnimation } from './KomodoMascotBuilder';
+import {
+  applyKomodoRigExpressionTexture,
+  buildKomodoMascot,
+  loadMattedMascotCanvas,
+  loadMattedMascotExpressionCanvas,
+  updateKomodoAnimation,
+  type KomodoRig,
+} from './KomodoMascotBuilder';
+import { getMascotExpressionVariant } from './mascotExpressions';
 import { buildAdventureEnvironment, type EnvironmentHandle } from './Environments3D';
 
 interface KomodoStage3DProps {
@@ -17,12 +25,13 @@ const COVE_BACKDROP_SRC = '/assets/aistudio/images__1__fb43ecc0.jpeg';
 
 const EMOTION_LABELS: Record<KomodoEmotion, string> = {
   idle: 'Siap Berpetualang',
-  happy: 'Hebat! Benar!',
+  happy: 'Senang Sekali! Huruf Benar!',
   thinking: 'Hmm, Sedang Berpikir...',
   encouraging: 'Ayo Coba Lagi!',
-  worried: 'Hati-hati, Kesempatan Menipis!',
-  victory: 'Luar Biasa! Berhasil!',
-  defeat: 'Jangan Menyerah!',
+  worried: 'Kesal! Kesempatan Tinggal 1!',
+  angry: 'Kesal! Pilihan Huruf Salah!',
+  victory: 'Luar Biasa! Jawaban Benar!',
+  defeat: 'Yah, Kesal! Kesempatan Habis!',
   learning: 'Yuk Pahami Penjelasannya!',
 };
 
@@ -60,26 +69,38 @@ export const KomodoStage3D: React.FC<KomodoStage3DProps> = ({
   const emotionRef = useRef<KomodoEmotion>(emotion);
   const envRef = useRef<AdventureEnvironment>(environment);
   const pointerRef = useRef({ x: 0, y: 0 });
+  const komodoRef = useRef<KomodoRig | null>(null);
+  const renderNowRef = useRef<(() => void) | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
   const [fallbackDataUrl, setFallbackDataUrl] = useState<string | null>(null);
 
   const useUploadedCoveBackdrop = environment === 'komodo_island';
   const showFallback = lowGraphics || webglFailed;
+  const expressionVariant = getMascotExpressionVariant(emotion);
 
-  // Sync latest props into refs so canvas never tears down
+  // Warm up mascot canvas immediately so all 3 expressions swap synchronously on first click
+  useEffect(() => {
+    void loadMattedMascotCanvas();
+  }, []);
+
+  // Sync latest props into refs and update texture immediately so expression changes render without lag
   useEffect(() => {
     emotionRef.current = emotion;
+    if (komodoRef.current) {
+      applyKomodoRigExpressionTexture(komodoRef.current, emotion);
+      renderNowRef.current?.();
+    }
   }, [emotion]);
 
   useEffect(() => {
     envRef.current = environment;
   }, [environment]);
 
-  // Prepare transparent matted mascot for fallback mode so it sits cleanly over the cove image
+  // Prepare transparent matted mascot with matching facial expression for fallback mode
   useEffect(() => {
     if (!showFallback) return;
     let cancelled = false;
-    loadMattedMascotCanvas()
+    loadMattedMascotExpressionCanvas(expressionVariant)
       .then((c) => {
         if (!cancelled) {
           setFallbackDataUrl(c.toDataURL('image/png'));
@@ -91,7 +112,7 @@ export const KomodoStage3D: React.FC<KomodoStage3DProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [showFallback]);
+  }, [showFallback, expressionVariant]);
 
   useEffect(() => {
     if (lowGraphics) return;
@@ -172,11 +193,18 @@ export const KomodoStage3D: React.FC<KomodoStage3DProps> = ({
     scene.add(rimLight);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const komodo = buildKomodoMascot(maxAniso, () => {
+    const komodo = buildKomodoMascot(maxAniso, (readyRig) => {
       if (!isDisposed) {
+        applyKomodoRigExpressionTexture(readyRig, emotionRef.current);
         renderer.render(scene, camera);
       }
     });
+    komodoRef.current = komodo;
+    renderNowRef.current = () => {
+      if (!isDisposed) {
+        renderer.render(scene, camera);
+      }
+    };
     scene.add(komodo.root);
 
     // Pooled Confetti InstancedMesh (zero-GC during celebration)
@@ -365,6 +393,8 @@ export const KomodoStage3D: React.FC<KomodoStage3DProps> = ({
 
     return () => {
       isDisposed = true;
+      komodoRef.current = null;
+      renderNowRef.current = null;
       cancelAnimationFrame(frameId);
       if (resizeRafId) cancelAnimationFrame(resizeRafId);
       clearTimeout(frameId);
@@ -377,6 +407,7 @@ export const KomodoStage3D: React.FC<KomodoStage3DProps> = ({
       confettiMat.dispose();
       envTex.dispose();
       renderer.dispose();
+      canvas.remove();
     };
   }, [lowGraphics]);
 
@@ -385,6 +416,7 @@ export const KomodoStage3D: React.FC<KomodoStage3DProps> = ({
       className={`relative w-full h-full overflow-hidden rounded-2xl border border-[#172A46]/15 bg-[#CBEAF5] shadow-sm ${className}`}
       data-testid="komodo-3d-stage"
       data-emotion={emotion}
+      data-expression-variant={expressionVariant}
       data-environment={environment}
     >
       {/* Uploaded Tropical Cove Environment Background */}
@@ -404,9 +436,12 @@ export const KomodoStage3D: React.FC<KomodoStage3DProps> = ({
       />
 
       {!showFallback ? (
-        <div ref={mountRef} className="absolute inset-0 z-10" />
+        <div key="webgl-stage" ref={mountRef} className="absolute inset-0 z-10" />
       ) : (
-        <div className="relative z-10 flex h-full w-full flex-col items-center justify-end pb-16 px-4">
+        <div
+          key="fallback-stage"
+          className="relative z-10 flex h-full w-full flex-col items-center justify-end pb-16 px-4"
+        >
           <div
             aria-hidden="true"
             className="pointer-events-none -mb-3 h-5 w-40 rounded-full bg-slate-950/35 blur-md"
@@ -420,9 +455,9 @@ export const KomodoStage3D: React.FC<KomodoStage3DProps> = ({
             style={{
               transform:
                 emotion === 'victory' || emotion === 'happy'
-                  ? 'translateY(-8px) scale(1.05)'
-                  : emotion === 'worried' || emotion === 'defeat'
-                    ? 'translateY(4px) scale(0.96)'
+                  ? 'translateY(-8px) scale(1.06)'
+                  : emotion === 'angry' || emotion === 'worried' || emotion === 'defeat'
+                    ? 'translateY(4px) scale(0.95) rotate(-2deg)'
                     : 'none',
             }}
           />
@@ -431,7 +466,15 @@ export const KomodoStage3D: React.FC<KomodoStage3DProps> = ({
 
       <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex items-center justify-between gap-2 rounded-xl bg-[#172A46]/92 px-3.5 py-2 text-white shadow-lg border border-white/15 backdrop-blur-sm">
         <div className="min-w-0">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#FCD34D]">
+          <div
+            className={`text-[11px] font-bold uppercase tracking-wider ${
+              expressionVariant === 'angry'
+                ? 'text-[#FCA5A5]'
+                : expressionVariant === 'joy'
+                  ? 'text-[#6EE7B7]'
+                  : 'text-[#FCD34D]'
+            }`}
+          >
             Ekspresi Komodo
           </div>
           <div className="truncate text-sm font-bold text-white">

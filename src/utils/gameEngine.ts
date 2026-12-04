@@ -254,7 +254,7 @@ export function guessLetter(
       guessedLetters: nextGuessed,
       wrongLetters: nextWrong,
       remainingAttempts: nextRemaining,
-      emotion: nextRemaining === 1 ? 'worried' : 'encouraging',
+      emotion: 'angry',
     },
   };
 }

@@ -72,7 +72,7 @@ export const PublicHomepage: React.FC<PublicHomepageProps> = ({
       const done = DEMO_WORD.split('').every((ch) => next.includes(ch));
       setDemoEmotion(done ? 'victory' : 'happy');
     } else {
-      setDemoEmotion('encouraging');
+      setDemoEmotion('angry');
     }
   };
 
@@ -184,7 +184,7 @@ export const PublicHomepage: React.FC<PublicHomepageProps> = ({
             <KomodoStage3D
               emotion={demoEmotion}
               environment="komodo_island"
-              caption="Komodo Siap Menemanimu Belajar!"
+              caption={demoEmotion === 'idle' ? 'Komodo Siap Menemanimu Belajar!' : undefined}
             />
           </div>
         </div>
